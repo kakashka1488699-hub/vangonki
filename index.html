@@ -135,8 +135,8 @@ function hostRoom(solo){
   c.on('data',m=>{
    if(m.t==='join'){if(S.phase==='race'||S.phase==='count'||Object.keys(S.players).length>=6){c.send({t:'full'});return}
     S.conns[c.peer]=c;S.players[c.peer]=newPlayer(String(m.name).slice(0,14));bc({t:'lobby',players:S.players,lang:S.lang});render()}
-   else if(m.t==='prog'&&S.players[c.peer]){S.players[c.peer].p=m.p;S.players[c.peer].wpm=m.wpm}
-   else if(m.t==='fin'&&S.players[c.peer]&&!S.players[c.peer].place){assign(S.players[c.peer])}
+   else if(m.t==='prog'&&S.players[c.peer]&&!S.players[c.peer].place){S.players[c.peer].p=m.p;S.players[c.peer].wpm=m.wpm}
+   else if(m.t==='fin'&&S.players[c.peer]&&!S.players[c.peer].place){S.players[c.peer].wpm=m.wpm;assign(S.players[c.peer])}
   });
   c.on('close',()=>{delete S.conns[c.peer];delete S.players[c.peer];bc({t:'lobby',players:S.players,lang:S.lang});checkEnd();render()});
  });
@@ -171,7 +171,7 @@ function startRace(){
  bc({t:'start',text:S.text,players:S.players});countdown();
 }
 function countdown(){
- S.phase='count';S.pos=0;S.errs=0;S.typed=0;$('#res').classList.add('hide');$('#in').value='';$('#in').disabled=true;
+ S.phase='count';S.tEnd=null;S.pos=0;S.errs=0;S.typed=0;$('#res').classList.add('hide');$('#in').value='';$('#in').disabled=true;
  let n=3;const o=$('#cd3');o.classList.remove('hide');o.textContent=n;render();
  const iv=setInterval(()=>{n--;if(n>0){o.textContent=n;return}clearInterval(iv);o.classList.add('hide');
   S.phase='race';S.t0=Date.now();$('#in').disabled=false;$('#in').focus();render();
@@ -179,7 +179,7 @@ function countdown(){
   else S.sender=setInterval(()=>S.hc&&S.hc.open&&S.hc.send({t:'prog',p:S.pos/S.text.length,wpm:wpm()}),130);
  },1000);
 }
-function wpm(){const m=(Date.now()-S.t0)/60000;return m>0?Math.round(S.pos/m):0}
+function wpm(){const m=((S.tEnd||Date.now())-S.t0)/60000;return m>0?Math.round(S.pos/m):0}
 function assign(p){p.place=1+Object.values(S.players).filter(x=>x.place).length;p.p=1;checkEnd()}
 function checkEnd(){
  if(!isHost()||S.phase!=='race')return;
@@ -189,14 +189,14 @@ function tick(){
  if(S.phase!=='race')return;
  const m=(Date.now()-S.t0)/60000;
  for(const p of Object.values(S.players))if(p.bot&&!p.place){p.p=Math.min(1,p.v*m/S.text.length);p.wpm=Math.round(p.v);if(p.p>=1)assign(p)}
- S.players.host.wpm=wpm();bc({t:'state',players:S.players});render();
+ if(!S.players.host.place)S.players.host.wpm=wpm();bc({t:'state',players:S.players});render();
 }
 $('#in').addEventListener('input',e=>{
  const ch=e.target.value.slice(-1);e.target.value='';
  if(S.phase!=='race'||!ch)return;S.typed++;const me=S.players[S.me];
  if(ch===S.text[S.pos]){S.pos++;$('#in').classList.remove('err');me.p=S.pos/S.text.length;
-  if(S.pos>=S.text.length){me.wpm=wpm();if(wpm()>best){best=wpm();try{localStorage.setItem('vgbest',best)}catch(x){}$('#best').textContent=best}
-   if(isHost()){assign(me);bc({t:'state',players:S.players})}else{clearInterval(S.sender);S.hc.send({t:'fin'});me.place=-1}}
+  if(S.pos>=S.text.length){S.tEnd=Date.now();me.wpm=wpm();if(wpm()>best){best=wpm();try{localStorage.setItem('vgbest',best)}catch(x){}$('#best').textContent=best}
+   if(isHost()){assign(me);bc({t:'state',players:S.players})}else{clearInterval(S.sender);S.hc.send({t:'fin',wpm:me.wpm});me.place=-1}}
  }else{S.errs++;$('#in').classList.add('err')}
  render();
 });
@@ -219,7 +219,7 @@ function render(){
  let h='';for(let i=0;i<S.text.length;i++){const c=S.text[i].replace(/&/g,'&amp;').replace(/</g,'&lt;');
   h+=i<S.pos?`<span class="ok">${c}</span>`:i===S.pos?`<span class="cur ${$('#in').classList.contains('err')?'bad':''}">${c}</span>`:c}
  $('#txt').innerHTML=S.phase==='wait'&&!S.text?'<span style="color:var(--mut)">Текст появится после старта</span>':h;
- $('#wpm').textContent=S.phase==='race'?wpm():(me&&me.wpm)||0;
+ $('#wpm').textContent=S.phase==='race'&&!S.tEnd?wpm():(me&&me.wpm)||0;
  $('#acc').textContent=(S.typed?Math.round((S.typed-S.errs)/S.typed*100):100)+'%';$('#er').textContent=S.errs;
  const finished=me&&me.place;
  $('#msg').textContent=S.phase==='wait'?(isHost()?'Позови друзей по коду и жми «Старт»':'Ждём, пока хост начнёт гонку…'):S.phase==='race'?(finished?'Финиш! Ждём остальных…':'Поехали! 🚐💨'):S.phase==='done'?'Гонка окончена':'';
